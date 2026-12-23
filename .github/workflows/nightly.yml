@@ -1,0 +1,153 @@
+name: Nightly Build
+
+on:
+  schedule:
+    # Run daily at 03:00 UTC
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      publish_prerelease:
+        description: 'Publish/update the dedicated nightly prerelease'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-build
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '17'
+  FLUTTER_CHANNEL: 'stable'
+
+jobs:
+  nightly:
+    name: Build Nightly Nova Store APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate nightly metadata
+        id: meta
+        shell: bash
+        run: |
+          DATE=$(date -u +'%Y%m%d')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          STAMP="nightly-${DATE}-${SHORT_SHA}"
+          PUBSPEC_RAW=$(grep -E '^version:[[:space:]]*' pubspec.yaml | head -n1 | sed -E 's/^version:[[:space:]]*//; s/[[:space:]]+$//')
+          {
+            echo "stamp=$STAMP"
+            echo "date=$DATE"
+            echo "sha=$SHORT_SHA"
+            echo "pubspec_version=$PUBSPEC_RAW"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: 'gradle'
+
+      - name: Set up Flutter (${{ env.FLUTTER_CHANNEL }})
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      - name: Configure optional Android release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+          else
+            echo "::warning::Signing secrets missing; nightly build will use debug signing key."
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build nightly APKs (ARM64, ARMv7, Universal)
+        shell: bash
+        run: |
+          STAMP="${{ steps.meta.outputs.stamp }}"
+          mkdir -p dist
+
+          flutter build apk --release --target-platform android-arm64
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/NovaStore-${STAMP}-arm64.apk"
+
+          flutter build apk --release --target-platform android-arm
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/NovaStore-${STAMP}-arm32.apk"
+
+          flutter build apk --release --target-platform android-arm,android-arm64 -PuniversalApk=true
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/NovaStore-${STAMP}-universal.apk"
+
+          # Verify expected ABIs exist
+          unzip -l "dist/NovaStore-${STAMP}-arm64.apk" | grep -q 'lib/arm64-v8a/'
+          unzip -l "dist/NovaStore-${STAMP}-arm32.apk" | grep -q 'lib/armeabi-v7a/'
+          unzip -l "dist/NovaStore-${STAMP}-universal.apk" | grep -q 'lib/arm64-v8a/'
+          unzip -l "dist/NovaStore-${STAMP}-universal.apk" | grep -q 'lib/armeabi-v7a/'
+
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          ls -lh dist/
+
+      - name: Upload nightly artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NovaStore-${{ steps.meta.outputs.stamp }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish dedicated nightly prerelease
+        if: github.event_name == 'schedule' || inputs.publish_prerelease != false
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: Nova Store Nightly (${{ steps.meta.outputs.date }})
+          prerelease: true
+          make_latest: 'false'
+          body: |
+            Automated **nightly development build** of Nova Store.
+
+            - **Commit:** `${{ steps.meta.outputs.sha }}`
+            - **Base version:** `${{ steps.meta.outputs.pubspec_version }}`
+            - **Date (UTC):** `${{ steps.meta.outputs.date }}`
+
+            > Nightly builds are unstable prereleases and never overwrite stable releases.
+
+            | Architecture | File |
+            | --- | --- |
+            | ARM64 (64-bit) | `NovaStore-${{ steps.meta.outputs.stamp }}-arm64.apk` |
+            | ARMv7 (32-bit) | `NovaStore-${{ steps.meta.outputs.stamp }}-arm32.apk` |
+            | Universal (ARM64 + ARMv7) | `NovaStore-${{ steps.meta.outputs.stamp }}-universal.apk` |
+          files: dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean up temporary signing files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties

@@ -1,0 +1,251 @@
+name: Release Build & Publish
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  JAVA_VERSION: '17'
+  FLUTTER_CHANNEL: 'stable'
+
+jobs:
+  build-and-release:
+    name: Build, Verify & Publish Nova Store APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate Git tag and pubspec.yaml version
+        id: version
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid tag format '$TAG'. Expected vX.Y.Z or vX.Y.Z-prerelease"
+            exit 1
+          fi
+
+          TAG_BASE="${BASH_REMATCH[1]}"
+          PRERELEASE_SUFFIX="${BASH_REMATCH[2]}"
+          PUBSPEC_RAW=$(grep -E '^version:[[:space:]]*' pubspec.yaml | head -n1 | sed -E 's/^version:[[:space:]]*//; s/[[:space:]]+$//')
+          PUBSPEC_BASE="${PUBSPEC_RAW%%+*}"
+          PUBSPEC_BUILD="${PUBSPEC_RAW##*+}"
+
+          echo "Git tag:          $TAG"
+          echo "pubspec.yaml:     $PUBSPEC_RAW (base=$PUBSPEC_BASE, build=$PUBSPEC_BUILD)"
+
+          if [[ "$TAG_BASE" != "$PUBSPEC_BASE" ]]; then
+            echo "::error::Version mismatch! Git tag '$TAG' ($TAG_BASE) does not match pubspec.yaml version '$PUBSPEC_BASE'."
+            exit 1
+          fi
+
+          if [[ -n "$PRERELEASE_SUFFIX" ]]; then
+            IS_PRERELEASE="true"
+            MAKE_LATEST="false"
+          else
+            IS_PRERELEASE="false"
+            MAKE_LATEST="true"
+          fi
+
+          # Never silently overwrite an existing GitHub Release
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release '$TAG' already exists. Refusing to overwrite an existing release."
+            exit 1
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "pubspec_version=$PUBSPEC_RAW"
+            echo "base_version=$PUBSPEC_BASE"
+            echo "build_number=$PUBSPEC_BUILD"
+            echo "is_prerelease=$IS_PRERELEASE"
+            echo "make_latest=$MAKE_LATEST"
+          } >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Set up Java ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: 'gradle'
+
+      - name: Set up Flutter (${{ env.FLUTTER_CHANNEL }})
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: 'flutter-:os:-:channel:-:version:-:arch:-:hash:'
+
+      - name: Configure optional Android release signing
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          REQUIRE_RELEASE_SIGNING: ${{ vars.REQUIRE_RELEASE_SIGNING || 'false' }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            echo "Configuring production Android release signing from secrets."
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "signing_label=Signed with release keystore" >> "$GITHUB_OUTPUT"
+          elif [[ "$REQUIRE_RELEASE_SIGNING" == "true" ]]; then
+            echo "::error::REQUIRE_RELEASE_SIGNING is true, but one or more signing secrets are missing."
+            exit 1
+          else
+            echo "::warning::Release signing secrets not configured. Falling back to debug signing key."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "signing_label=Signed with debug key (release secrets not configured)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Prepare release output directory
+        run: mkdir -p dist
+
+      - name: Build ARM64 (64-bit) release APK
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          flutter build apk --release --target-platform android-arm64
+          SRC="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          if [[ ! -s "$SRC" ]]; then
+            echo "::error::Expected ARM64 APK not found or empty: $SRC"
+            exit 1
+          fi
+          cp "$SRC" "dist/NovaStore-${VERSION}-arm64.apk"
+
+      - name: Build ARMv7 (32-bit) release APK
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          flutter build apk --release --target-platform android-arm
+          SRC="build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          if [[ ! -s "$SRC" ]]; then
+            echo "::error::Expected ARMv7 APK not found or empty: $SRC"
+            exit 1
+          fi
+          cp "$SRC" "dist/NovaStore-${VERSION}-arm32.apk"
+
+      - name: Build Universal (ARM64 + ARMv7) release APK
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          flutter build apk --release --target-platform android-arm,android-arm64 -PuniversalApk=true
+          SRC="build/app/outputs/flutter-apk/app-release.apk"
+          if [[ ! -s "$SRC" ]]; then
+            echo "::error::Expected Universal APK not found or empty: $SRC"
+            exit 1
+          fi
+          cp "$SRC" "dist/NovaStore-${VERSION}-universal.apk"
+
+      - name: Verify APK contents and target architectures
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          ARM64="dist/NovaStore-${VERSION}-arm64.apk"
+          ARM32="dist/NovaStore-${VERSION}-arm32.apk"
+          UNIV="dist/NovaStore-${VERSION}-universal.apk"
+
+          echo "Checking ARM64 APK..."
+          ARM64_LIST=$(unzip -l "$ARM64")
+          echo "$ARM64_LIST" | grep -q 'lib/arm64-v8a/' || { echo "::error::ARM64 APK missing lib/arm64-v8a/"; exit 1; }
+          if echo "$ARM64_LIST" | grep -q 'lib/armeabi-v7a/'; then
+            echo "::error::ARM64 APK unexpectedly contains lib/armeabi-v7a/"
+            exit 1
+          fi
+
+          echo "Checking ARMv7 (32-bit) APK..."
+          ARM32_LIST=$(unzip -l "$ARM32")
+          echo "$ARM32_LIST" | grep -q 'lib/armeabi-v7a/' || { echo "::error::ARM32 APK missing lib/armeabi-v7a/"; exit 1; }
+          if echo "$ARM32_LIST" | grep -q 'lib/arm64-v8a/'; then
+            echo "::error::ARM32 APK unexpectedly contains lib/arm64-v8a/"
+            exit 1
+          fi
+
+          echo "Checking Universal APK..."
+          UNIV_LIST=$(unzip -l "$UNIV")
+          echo "$UNIV_LIST" | grep -q 'lib/arm64-v8a/' || { echo "::error::Universal APK missing lib/arm64-v8a/"; exit 1; }
+          echo "$UNIV_LIST" | grep -q 'lib/armeabi-v7a/' || { echo "::error::Universal APK missing lib/armeabi-v7a/"; exit 1; }
+
+          ls -lh dist/
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NovaStore-${{ steps.version.outputs.tag }}-apks
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Nova Store ${{ steps.version.outputs.tag }}
+          prerelease: ${{ steps.version.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ steps.version.outputs.make_latest }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            ## Nova Store ${{ steps.version.outputs.tag }}
+
+            **Package version:** `${{ steps.version.outputs.pubspec_version }}`
+            **Signing:** ${{ steps.signing.outputs.signing_label }}
+
+            ### Downloads — Choose your Android architecture
+            | Architecture | File | Recommended for |
+            | --- | --- | --- |
+            | **ARM64 (64-bit, `arm64-v8a`)** | `NovaStore-${{ steps.version.outputs.tag }}-arm64.apk` | Most modern Android phones & tablets |
+            | **ARMv7 (32-bit, `armeabi-v7a`)** | `NovaStore-${{ steps.version.outputs.tag }}-arm32.apk` | Older 32-bit Android devices |
+            | **Universal (`arm64-v8a` + `armeabi-v7a`)** | `NovaStore-${{ steps.version.outputs.tag }}-universal.apk` | Works on both ARM64 & ARMv7 devices |
+
+            Verify downloads using the attached `SHA256SUMS.txt`.
+
+            ### Installation notes
+            - Download the APK matching your device architecture.
+            - If upgrading from a previous build, ensure both builds share the same signing key.
+            - Enable **Install unknown apps** when prompted by Android.
+          files: |
+            dist/NovaStore-${{ steps.version.outputs.tag }}-arm64.apk
+            dist/NovaStore-${{ steps.version.outputs.tag }}-arm32.apk
+            dist/NovaStore-${{ steps.version.outputs.tag }}-universal.apk
+            dist/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean up temporary signing files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties
