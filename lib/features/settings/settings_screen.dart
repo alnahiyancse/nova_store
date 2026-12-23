@@ -1,6 +1,6 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
@@ -8,6 +8,7 @@ import '../../core/theme/theme_provider.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/repositories/store_providers.dart';
 import '../../data/services/background_sync_service.dart';
+import '../../shared/components/liquid_glass.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -22,6 +23,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final themeSettings = ref.watch(themeSettingsProvider);
+    final themeNotifier = ref.read(themeSettingsProvider.notifier);
     final reposAsync = ref.watch(repositoriesProvider);
     final prefs = ref.watch(sharedPreferencesProvider);
     final syncState = ref.watch(syncControllerProvider);
@@ -29,15 +31,208 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final autoSync = prefs.getBool(AppConstants.prefAutoSyncEnabled) ?? true;
     final wifiOnly = prefs.getBool(AppConstants.prefWifiOnly) ?? true;
     final verifySigs = prefs.getBool(AppConstants.prefVerifySignatures) ?? true;
+    final isGlass = themeSettings.isLiquidGlass;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Settings'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, isGlass ? 112 : 36),
         children: [
+          // ---------------- Appearance & Liquid Glass ----------------
+          const _SectionTitle(title: 'Appearance'),
+          GlassCard(
+            useBackdropBlur: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Theme', style: theme.textTheme.labelLarge),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: AppThemeOption.values.map((opt) {
+                          final selected = themeSettings.option == opt;
+                          final icon = switch (opt) {
+                            AppThemeOption.system => Icons.brightness_auto_rounded,
+                            AppThemeOption.light => Icons.light_mode_rounded,
+                            AppThemeOption.dark => Icons.dark_mode_rounded,
+                            AppThemeOption.liquidGlass => Icons.blur_on_rounded,
+                          };
+                          return ChoiceChip(
+                            avatar: Icon(icon, size: 17),
+                            label: Text(opt.label),
+                            selected: selected,
+                            onSelected: (_) => themeNotifier.setThemeOption(opt),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        themeSettings.option.description,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Live Liquid Glass Customization Panel
+                AnimatedCrossFade(
+                  duration: const Duration(milliseconds: 280),
+                  crossFadeState: isGlass
+                      ? CrossFadeState.showFirst
+                      : CrossFadeState.showSecond,
+                  secondChild: const SizedBox.shrink(),
+                  firstChild: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Divider(indent: 16, endIndent: 16),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.auto_fix_high_rounded,
+                                  size: 18,
+                                  color: scheme.primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Liquid Glass Customization',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            _SliderRow(
+                              label: 'Glass transparency',
+                              valueLabel:
+                                  '${(themeSettings.glass.opacity * 100).round()}%',
+                              value: themeSettings.glass.opacity,
+                              min: 0.10,
+                              max: 0.65,
+                              onChanged: themeNotifier.setGlassOpacity,
+                            ),
+                            _SliderRow(
+                              label: 'Blur intensity',
+                              valueLabel:
+                                  '${themeSettings.glass.blurSigma.round()} px',
+                              value: themeSettings.glass.blurSigma,
+                              min: 0,
+                              max: 28,
+                              onChanged: themeNotifier.setGlassBlur,
+                            ),
+                            _SliderRow(
+                              label: 'Glass brightness',
+                              valueLabel: themeSettings.glass.isLightGlass
+                                  ? 'Light Frosted'
+                                  : 'Dark Smoked',
+                              value: themeSettings.glass.brightness,
+                              min: 0.0,
+                              max: 1.0,
+                              onChanged: themeNotifier.setGlassBrightness,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Background appearance',
+                              style: theme.textTheme.labelMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children:
+                                  GlassBackgroundPreset.values.map((preset) {
+                                final active =
+                                    themeSettings.glass.backgroundPreset ==
+                                        preset;
+                                final swatch =
+                                    themeSettings.glass.isLightGlass
+                                        ? preset.lightColors()
+                                        : preset.colors;
+                                return ChoiceChip(
+                                  avatar: Container(
+                                    width: 16,
+                                    height: 16,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: LinearGradient(colors: swatch),
+                                      border: Border.all(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.7),
+                                      ),
+                                    ),
+                                  ),
+                                  label: Text(preset.label),
+                                  selected: active,
+                                  onSelected: (_) => themeNotifier
+                                      .setGlassBackgroundPreset(preset),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                if (!isGlass) ...[
+                  const Divider(indent: 16, endIndent: 16),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Surface style',
+                          style: theme.textTheme.labelLarge,
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: AppThemeVariant.values.map((v) {
+                            return ChoiceChip(
+                              label: Text(v.label),
+                              selected: themeSettings.variant == v,
+                              onSelected: (_) =>
+                                  themeNotifier.setThemeVariant(v),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const Divider(indent: 16, endIndent: 16),
+                SwitchListTile(
+                  title: const Text('Dynamic color (Material You)'),
+                  subtitle: const Text(
+                    'Match accent palette with your Android wallpaper',
+                  ),
+                  value: themeSettings.useDynamicColor,
+                  onChanged: themeNotifier.setUseDynamicColor,
+                ),
+              ],
+            ),
+          ),
+
           // ---------------- Repositories ----------------
+          const SizedBox(height: 20),
           _SectionTitle(
             title: 'Repositories',
             trailing: TextButton.icon(
@@ -49,7 +244,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           reposAsync.when(
             loading: () => const LinearProgressIndicator(),
             error: (e, _) => Text('Error: $e'),
-            data: (repos) => Card(
+            data: (repos) => GlassCard(
               child: Column(
                 children: [
                   for (var i = 0; i < repos.length; i++) ...[
@@ -130,7 +325,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       onLongPress: repos[i].isDefault
                           ? null
-                          : () => _confirmDeleteRepo(context, repos[i].id, repos[i].name),
+                          : () => _confirmDeleteRepo(
+                                context,
+                                repos[i].id,
+                                repos[i].name,
+                              ),
                     ),
                   ],
                 ],
@@ -162,94 +361,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
 
-          // ---------------- Appearance ----------------
-          const SizedBox(height: 20),
-          const _SectionTitle(title: 'Appearance'),
-          Card(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Theme mode',
-                        style: theme.textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<ThemeMode>(
-                          segments: const [
-                            ButtonSegment(
-                              value: ThemeMode.system,
-                              label: Text('System'),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.light,
-                              label: Text('Light'),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.dark,
-                              label: Text('Dark'),
-                            ),
-                          ],
-                          selected: {themeSettings.mode},
-                          onSelectionChanged: (s) => ref
-                              .read(themeSettingsProvider.notifier)
-                              .setThemeMode(s.first),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(indent: 16, endIndent: 16),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Surface style',
-                        style: theme.textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: AppThemeVariant.values.map((v) {
-                          return ChoiceChip(
-                            label: Text(v.label),
-                            selected: themeSettings.variant == v,
-                            onSelected: (_) => ref
-                                .read(themeSettingsProvider.notifier)
-                                .setThemeVariant(v),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(indent: 16, endIndent: 16),
-                SwitchListTile(
-                  title: const Text('Dynamic color (Material You)'),
-                  subtitle: const Text(
-                    'Match accent palette with your Android wallpaper',
-                  ),
-                  value: themeSettings.useDynamicColor,
-                  onChanged: (v) => ref
-                      .read(themeSettingsProvider.notifier)
-                      .setUseDynamicColor(v),
-                ),
-              ],
-            ),
-          ),
-
           // ---------------- Synchronization & Security ----------------
           const SizedBox(height: 20),
           const _SectionTitle(title: 'Sync & Security'),
-          Card(
+          GlassCard(
             child: Column(
               children: [
                 SwitchListTile(
@@ -300,7 +415,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // ---------------- Shortcuts ----------------
           const SizedBox(height: 20),
           const _SectionTitle(title: 'Library'),
-          Card(
+          GlassCard(
             child: Column(
               children: [
                 ListTile(
@@ -323,12 +438,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           // ---------------- About ----------------
           const SizedBox(height: 20),
           const _SectionTitle(title: 'About'),
-          const Card(
+          const GlassCard(
             child: ListTile(
               leading: Icon(Icons.auto_awesome_rounded),
               title: Text(AppConstants.appName),
               subtitle: Text(
-                'Open-source Android app marketplace built with Flutter, Material 3, Riverpod, GoRouter, Drift & native PackageInstaller.',
+                'Open-source Android app marketplace built with Flutter, Material 3, Liquid Glass, Riverpod, GoRouter, Drift & native PackageInstaller.',
               ),
             ),
           ),
@@ -342,8 +457,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final nameCtrl = TextEditingController();
     final fpCtrl = TextEditingController();
 
-    await showDialog<void>(
+    await showGlassDialog<void>(
       context: context,
+      ref: ref,
       builder: (ctx) => AlertDialog(
         title: const Text('Add repository'),
         content: SingleChildScrollView(
@@ -412,8 +528,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     String id,
     String name,
   ) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showGlassDialog<bool>(
       context: context,
+      ref: ref,
       builder: (ctx) => AlertDialog(
         title: Text('Remove $name?'),
         content: const Text(
@@ -434,6 +551,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (confirm == true) {
       await ref.read(appDatabaseProvider).deleteRepositoryById(id);
     }
+  }
+}
+
+class _SliderRow extends StatelessWidget {
+  const _SliderRow({
+    required this.label,
+    required this.valueLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String valueLabel;
+  final double value;
+  final double min;
+  final double max;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: theme.textTheme.labelMedium),
+            Text(
+              valueLabel,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        Slider(
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          onChanged: onChanged,
+        ),
+      ],
+    );
   }
 }
 

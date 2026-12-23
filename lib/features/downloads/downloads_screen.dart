@@ -7,6 +7,7 @@ import '../../data/models/store_models.dart';
 import '../../data/repositories/store_providers.dart';
 import '../../shared/components/app_icon.dart';
 import '../../shared/components/empty_state.dart';
+import '../../shared/components/liquid_glass.dart';
 
 class DownloadsScreen extends ConsumerWidget {
   const DownloadsScreen({super.key});
@@ -53,7 +54,8 @@ class DownloadsScreen extends ConsumerWidget {
               final d = items[i];
               final status = DownloadStatus.fromString(d.status);
 
-              return Card(
+              return GlassCard(
+                useBackdropBlur: status.isActive,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(20),
                   onTap: () => context.push(

@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/theme/theme_provider.dart';
 import '../../data/models/store_models.dart';
 import '../../data/repositories/store_providers.dart';
 import '../../shared/components/app_card.dart';
 import '../../shared/components/empty_state.dart';
+import '../../shared/components/liquid_glass.dart';
 import '../../shared/components/skeleton_loader.dart';
 import '../explore/explore_providers.dart';
 import 'home_providers.dart';
@@ -31,6 +33,8 @@ class HomeScreen extends ConsumerWidget {
     final updatedAsync = ref.watch(recentlyUpdatedAppsProvider);
     final addedAsync = ref.watch(recentlyAddedAppsProvider);
     final categoriesAsync = ref.watch(categoryCountsProvider);
+
+    final isGlass = ref.watch(themeSettingsProvider).isLiquidGlass;
 
     return Scaffold(
       appBar: AppBar(
@@ -77,52 +81,88 @@ class HomeScreen extends ConsumerWidget {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            // Search bar CTA
+            // Search bar CTA (frosted BackdropFilter in Liquid Glass mode)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: InkWell(
-                  onTap: () => context.push('/search'),
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 13,
-                    ),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: scheme.outlineVariant.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.search_rounded,
-                          color: scheme.onSurfaceVariant,
-                          size: 21,
+                child: isGlass
+                    ? LiquidGlassSurface(
+                        borderRadius: 20,
+                        blurMultiplier: 0.9,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            totalCount > 0
-                                ? 'Search $totalCount open-source apps…'
-                                : 'Search apps, packages, developers…',
-                            style: theme.textTheme.bodyMedium?.copyWith(
+                        onTap: () => context.push('/search'),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
                               color: scheme.onSurfaceVariant,
+                              size: 21,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                totalCount > 0
+                                    ? 'Search $totalCount open-source apps…'
+                                    : 'Search apps, packages, developers…',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.tune_rounded,
+                              color: scheme.onSurfaceVariant,
+                              size: 19,
+                            ),
+                          ],
+                        ),
+                      )
+                    : InkWell(
+                        onTap: () => context.push('/search'),
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color:
+                                  scheme.outlineVariant.withValues(alpha: 0.45),
                             ),
                           ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                color: scheme.onSurfaceVariant,
+                                size: 21,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  totalCount > 0
+                                      ? 'Search $totalCount open-source apps…'
+                                      : 'Search apps, packages, developers…',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.tune_rounded,
+                                color: scheme.onSurfaceVariant,
+                                size: 19,
+                              ),
+                            ],
+                          ),
                         ),
-                        Icon(
-                          Icons.tune_rounded,
-                          color: scheme.onSurfaceVariant,
-                          size: 19,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                      ),
               ),
             ),
 
@@ -131,7 +171,8 @@ class HomeScreen extends ConsumerWidget {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: Card(
+                  child: GlassCard(
+                    useBackdropBlur: true,
                     color: scheme.primaryContainer.withValues(alpha: 0.45),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -366,7 +407,7 @@ class HomeScreen extends ConsumerWidget {
                   },
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              SliverToBoxAdapter(child: SizedBox(height: isGlass ? 108 : 24)),
             ],
           ],
         ),

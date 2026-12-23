@@ -6,6 +6,7 @@ import '../../data/models/store_models.dart';
 import '../../data/repositories/store_providers.dart';
 import '../../shared/components/app_card.dart';
 import '../../shared/components/empty_state.dart';
+import '../../shared/components/liquid_glass.dart';
 import '../../shared/components/skeleton_loader.dart';
 import '../home/home_providers.dart';
 import 'explore_providers.dart';
@@ -168,8 +169,9 @@ class ExploreScreen extends ConsumerWidget {
   }
 
   void _showFilterSheet(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet<void>(
+    showGlassModalBottomSheet<void>(
       context: context,
+      ref: ref,
       builder: (ctx) {
         return Consumer(
           builder: (_, sheetRef, __) {

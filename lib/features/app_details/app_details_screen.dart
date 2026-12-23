@@ -10,6 +10,7 @@ import '../../data/repositories/store_providers.dart';
 import '../../shared/components/app_icon.dart';
 import '../../shared/components/download_button.dart';
 import '../../shared/components/empty_state.dart';
+import '../../shared/components/liquid_glass.dart';
 
 final appDetailsProvider =
     FutureProvider.family<AppDetailsBundle?, String>((ref, packageName) async {
@@ -265,7 +266,8 @@ class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> {
                       dlStatus == DownloadStatus.failed))
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Card(
+                  child: GlassCard(
+                    useBackdropBlur: true,
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
@@ -490,7 +492,8 @@ class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> {
                   activeApp.changelog!.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                  child: Card(
+                  child: GlassCard(
+                    useBackdropBlur: true,
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
@@ -551,7 +554,7 @@ class _AppDetailsScreenState extends ConsumerState<AppDetailsScreen> {
               // Details / Metadata card
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                child: Card(
+                child: GlassCard(
                   child: Column(
                     children: [
                       _MetaRow(

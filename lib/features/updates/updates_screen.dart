@@ -7,6 +7,7 @@ import '../../data/models/store_models.dart';
 import '../../data/repositories/store_providers.dart';
 import '../../shared/components/app_icon.dart';
 import '../../shared/components/empty_state.dart';
+import '../../shared/components/liquid_glass.dart';
 
 class UpdatesScreen extends ConsumerWidget {
   const UpdatesScreen({super.key});
@@ -167,7 +168,7 @@ class _UpdateCard extends ConsumerWidget {
     final app = candidate.availableApp;
     final inst = candidate.installed;
 
-    return Card(
+    return GlassCard(
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () => context.push(
