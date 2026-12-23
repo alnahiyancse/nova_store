@@ -50,14 +50,25 @@ android {
     // Pass -PuniversalApk=true to emit a single universal APK containing both ARM ABIs.
     val isUniversalBuild = project.hasProperty("universalApk") &&
         project.property("universalApk").toString().equals("true", ignoreCase = true)
+    // Optional single-ABI filter (e.g. -PabiSplit=arm64-v8a or -PabiSplit=armeabi-v7a)
+    // so Flutter --target-platform and Gradle ABI splits never mismatch.
+    val singleAbiSplit = if (project.hasProperty("abiSplit")) {
+        project.property("abiSplit").toString().trim().takeIf { it.isNotEmpty() }
+    } else {
+        null
+    }
 
     if (!isBundleBuild && !isUniversalBuild) {
         splits {
             abi {
                 isEnable = true
                 reset()
-                // Separate 64-bit (arm64-v8a) and 32-bit (armeabi-v7a) APKs.
-                include("arm64-v8a", "armeabi-v7a")
+                if (singleAbiSplit != null) {
+                    include(singleAbiSplit)
+                } else {
+                    // Separate 64-bit (arm64-v8a) and 32-bit (armeabi-v7a) APKs.
+                    include("arm64-v8a", "armeabi-v7a")
+                }
                 isUniversalApk = false
             }
         }

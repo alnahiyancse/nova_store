@@ -96,11 +96,15 @@ jobs:
           STAMP="${{ steps.meta.outputs.stamp }}"
           mkdir -p dist
 
-          flutter build apk --release --target-platform android-arm64
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/NovaStore-${STAMP}-arm64.apk"
+          flutter build apk --release --target-platform android-arm64 -PabiSplit=arm64-v8a
+          SRC64="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          [[ -s "$SRC64" ]] || SRC64="build/app/outputs/flutter-apk/app-release.apk"
+          cp "$SRC64" "dist/NovaStore-${STAMP}-arm64.apk"
 
-          flutter build apk --release --target-platform android-arm
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/NovaStore-${STAMP}-arm32.apk"
+          flutter build apk --release --target-platform android-arm -PabiSplit=armeabi-v7a
+          SRC32="build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          [[ -s "$SRC32" ]] || SRC32="build/app/outputs/flutter-apk/app-release.apk"
+          cp "$SRC32" "dist/NovaStore-${STAMP}-arm32.apk"
 
           flutter build apk --release --target-platform android-arm,android-arm64 -PuniversalApk=true
           cp build/app/outputs/flutter-apk/app-release.apk "dist/NovaStore-${STAMP}-universal.apk"
