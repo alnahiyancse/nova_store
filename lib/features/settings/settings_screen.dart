@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/font_manager.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/repositories/store_providers.dart';
@@ -226,6 +227,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   value: themeSettings.useDynamicColor,
                   onChanged: themeNotifier.setUseDynamicColor,
+                ),
+                const Divider(indent: 16, endIndent: 16),
+                Consumer(
+                  builder: (_, cRef, _) {
+                    final font = cRef.watch(fontManagerProvider);
+                    return ListTile(
+                      leading: const Icon(Icons.font_download_outlined),
+                      title: const Text('Typography & Fonts'),
+                      subtitle: Text(
+                        '${font.activeDisplayName} • ${(font.customization.sizeScale * 100).round()}% scale',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => context.push('/settings/typography'),
+                    );
+                  },
                 ),
               ],
             ),

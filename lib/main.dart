@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/font_manager.dart';
 import 'core/theme/theme_provider.dart';
 import 'data/services/background_sync_service.dart';
 import 'shared/components/liquid_glass.dart';
@@ -38,6 +39,7 @@ class NovaStoreApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeSettings = ref.watch(themeSettingsProvider);
+    final fontState = ref.watch(fontManagerProvider);
     final router = ref.watch(appRouterProvider);
 
     return DynamicColorBuilder(
@@ -49,20 +51,24 @@ class NovaStoreApp extends ConsumerWidget {
             ? NovaTheme.buildLiquidGlass(
                 dynamicScheme: useDyn ? lightDynamic : null,
                 config: themeSettings.glass,
+                fontState: fontState,
               )
             : NovaTheme.buildLight(
                 dynamicScheme: useDyn ? lightDynamic : null,
                 variant: themeSettings.variant,
+                fontState: fontState,
               );
 
         final darkTheme = isGlass
             ? NovaTheme.buildLiquidGlass(
                 dynamicScheme: useDyn ? darkDynamic : null,
                 config: themeSettings.glass,
+                fontState: fontState,
               )
             : NovaTheme.buildDark(
                 dynamicScheme: useDyn ? darkDynamic : null,
                 variant: themeSettings.variant,
+                fontState: fontState,
               );
 
         return MaterialApp.router(

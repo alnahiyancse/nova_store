@@ -10,6 +10,7 @@ import '../../features/home/home_screen.dart';
 import '../../features/installed/installed_screen.dart';
 import '../../features/search/search_screen.dart';
 import '../../features/settings/settings_screen.dart';
+import '../../features/settings/typography_screen.dart';
 import '../../features/updates/updates_screen.dart';
 import '../../shared/components/main_shell.dart';
 
@@ -80,6 +81,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         path: '/favorites',
         builder: (_, __) => const FavoritesScreen(),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/settings/typography',
+        builder: (_, __) => const TypographyScreen(),
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,

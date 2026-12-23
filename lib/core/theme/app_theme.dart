@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'font_manager.dart';
 import 'theme_provider.dart';
 
 /// Visual style variants supported by Nova Store.
@@ -29,6 +30,7 @@ class NovaTheme {
   static ThemeData buildLight({
     ColorScheme? dynamicScheme,
     AppThemeVariant variant = AppThemeVariant.standard,
+    FontState? fontState,
   }) {
     final baseScheme = dynamicScheme ??
         ColorScheme.fromSeed(
@@ -50,12 +52,14 @@ class NovaTheme {
       isTranslucent: isTranslucent,
       isAmoled: false,
       isLiquidGlass: false,
+      fontState: fontState,
     );
   }
 
   static ThemeData buildDark({
     ColorScheme? dynamicScheme,
     AppThemeVariant variant = AppThemeVariant.standard,
+    FontState? fontState,
   }) {
     final isAmoled = variant == AppThemeVariant.amoled;
     final isTranslucent = variant == AppThemeVariant.translucent;
@@ -94,6 +98,7 @@ class NovaTheme {
       isTranslucent: isTranslucent,
       isAmoled: isAmoled,
       isLiquidGlass: false,
+      fontState: fontState,
     );
   }
 
@@ -102,6 +107,7 @@ class NovaTheme {
   static ThemeData buildLiquidGlass({
     ColorScheme? dynamicScheme,
     required LiquidGlassConfig config,
+    FontState? fontState,
   }) {
     final isLight = config.isLightGlass;
     final brightness = isLight ? Brightness.light : Brightness.dark;
@@ -129,8 +135,7 @@ class NovaTheme {
           .withValues(alpha: (config.opacity + 0.08).clamp(0.16, 0.68)),
       surfaceContainerHighest: (isLight ? Colors.white : const Color(0xFF334155))
           .withValues(alpha: (config.opacity + 0.14).clamp(0.22, 0.72)),
-      outlineVariant: (isLight ? Colors.white : Colors.white)
-          .withValues(alpha: isLight ? 0.62 : 0.22),
+      outlineVariant: Colors.white.withValues(alpha: isLight ? 0.62 : 0.22),
     );
 
     return _buildTheme(
@@ -140,6 +145,7 @@ class NovaTheme {
       isTranslucent: true,
       isAmoled: false,
       isLiquidGlass: true,
+      fontState: fontState,
     );
   }
 
@@ -150,6 +156,7 @@ class NovaTheme {
     required bool isTranslucent,
     required bool isAmoled,
     required bool isLiquidGlass,
+    FontState? fontState,
   }) {
     final isDark = colorScheme.brightness == Brightness.dark;
     final outlineColor = isLiquidGlass
@@ -158,13 +165,17 @@ class NovaTheme {
             ? const Color(0xFF22222C)
             : colorScheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.65));
 
-    final textTheme = Typography.material2021(
+    final rawTextTheme = Typography.material2021(
       platform: TargetPlatform.android,
       colorScheme: colorScheme,
     ).englishLike.apply(
           bodyColor: colorScheme.onSurface,
           displayColor: colorScheme.onSurface,
         );
+
+    final textTheme = fontState != null
+        ? FontManager.applyToTextTheme(base: rawTextTheme, state: fontState)
+        : rawTextTheme;
 
     return ThemeData(
       useMaterial3: true,
